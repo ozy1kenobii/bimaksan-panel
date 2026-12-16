@@ -32,3 +32,35 @@ renderRows=function(){baseRenderRows();$("rows").querySelectorAll(".record-body"
 render=function(){$("add").textContent=view==="Belge arşivi"?"＋ Belge yükle":"＋ Yeni kayıt";$("add").onclick=()=>view==="Belge arşivi"?openDoc(null,docFilter.project):editor(view==="Projeler"&&currentProject?{projectName:currentProject}:undefined);if(view==="Projeler"){nav();projectPage()}else if(view==="Belge arşivi"){nav();archivePage()}else{baseRender();if(view==="Yedek ve kullanım"){const s=document.createElement("section");s.className="panel";s.innerHTML='<h2>Belge arşivi yedeği</h2><p>Belge dizinini JSON olarak indir. Dosyaların asılları GitHub özel veri deposundadır; tam çevrimdışı yedek için özel deponun ZIP dosyasını indir.</p><div class="actions"><button id="exportDocs">Belge dizini (JSON)</button><a href="https://github.com/ozy1kenobii/bimaksan-haddehane/archive/refs/heads/main.zip" target="_blank" rel="noopener noreferrer">Özel depo ZIP</a></div>';$("content").querySelector(".grid").append(s);$("exportDocs").onclick=()=>download(JSON.stringify({version:1,documents},null,2),"BIMAKSAN_belge_dizini.json","application/json")}}};
 toView=function(v){if(v==="Projeler")currentProject="";if(v==="Belge arşivi")docFilter={q:"",project:"",category:""};baseToView(v)};
 $("logout").onclick=()=>{if(busy)return;documents=[];docsSha=null;currentProject="";docFilter={q:"",project:"",category:""};$("docForm").reset();baseLogout()};
+const archiveEditor = editor;
+editor = function(record) {
+  archiveEditor(record);
+  const field = document.createElement("label");
+  field.className = "wide";
+  field.innerHTML = 'Belge ekle (isteğe bağlı, en fazla 20 MB)<input id="recordFile" type="file"><small>Dosya, Kaydet düğmesine bastığında bu kayda bağlanır.</small>';
+  $("fields").append(field);
+};
+const originalSubmit = $("editForm").onsubmit;
+$("editForm").onsubmit = async function(event) {
+  const file = $("recordFile")?.files[0];
+  if (!file) return originalSubmit(event);
+  event.preventDefault();
+  if (!file.size || file.size > docLimit) return alert("Dosya boş olmamalı ve 20 MB sınırını aşmamalı.");
+  const form = event.target;
+  const button = form.querySelector("[type=submit]");
+  const row = Object.fromEntries(new FormData(form));
+  row.id = editing || crypto.randomUUID();
+  row.updatedAt = new Date().toISOString();
+  button.disabled = true;
+  let saved = false;
+  try {
+    await save(editing ? records.map(item => item.id === editing ? row : item) : [row,...records]);
+    editing = row.id;
+    saved = true;
+    const id = crypto.randomUUID();
+    await commitDocument({id, recordId:row.id, projectName:row.projectName, machine:row.machine, customer:row.customer, category:docCategories.includes(row.kind)?row.kind:"Diğer", title:file.name, filename:file.name, size:file.size, revision:row.revision, date:row.date, storagePath:"documents/"+crypto.randomUUID()+"/"+id+".bin", uploadedAt:new Date().toISOString()},file);
+    $("editor").close();
+  } catch(error) {
+    alert((saved?"Kayıt kaydedildi. Belge yüklenemedi. ":"")+error.message);
+  } finally { button.disabled=false; }
+};
